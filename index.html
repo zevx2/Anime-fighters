@@ -18,7 +18,7 @@
     z-index:100;padding:24px;display:flex;align-items:center;justify-content:center;
     text-align:center;font-size:15px;line-height:1.6}
   #load-msg.hidden{display:none}
-  #load-msg .inner{max-width:520px}
+  #load-msg .inner{max-width:540px}
   #load-msg h1{font-size:20px;margin-bottom:14px}
   #load-msg code{background:#2a2018;padding:2px 8px;border-radius:4px;
     color:#fbbf24;font-family:ui-monospace,Menlo,Consolas,monospace}
@@ -61,6 +61,7 @@ let GROUND = 420;
 
 const COMBO_RESET_TIME = 90;
 const MAX_HP = 160;
+const ALL_CHARS = ['gojo','goku','luffy','primal','naruto'];
 
 const clamp = (v,a,b)=> v<a?a:v>b?b:v;
 const rand  = (a,b)=> a+Math.random()*(b-a);
@@ -130,17 +131,20 @@ const SFX = {
 };
 
 /* ============================================================
-   ASSETS — loaded by exact filename from same folder
+   ASSETS — supports fallback filenames (handles .png.png / .PNG)
    ============================================================ */
 const ASSETS = {
-  gojo:      { src:'gojo.png.PNG',       canvas:null, ready:false },
-  gokuBase:  { src:'goku_base.png.PNG',  canvas:null, ready:false },
-  gokuSsj:   { src:'goku_ssj.png.PNG',   canvas:null, ready:false },
-  luffyBase: { src:'luffy_base.png.PNG', canvas:null, ready:false },
-  luffyG5:   { src:'luffy_g5.png.PNG',   canvas:null, ready:false },
-  bg:        { src:'bg.png.JPG',         canvas:null, ready:false }
+  gojo:         { srcs:['gojo.png', 'gojo.png.PNG', 'gojo.png.png'],                   canvas:null, ready:false },
+  gokuBase:     { srcs:['goku_base.png', 'goku_base.png.PNG', 'goku_base.png.png'],    canvas:null, ready:false },
+  gokuSsj:      { srcs:['goku_ssj.png', 'goku_ssj.png.PNG', 'goku_ssj.png.png'],       canvas:null, ready:false },
+  luffyBase:    { srcs:['luffy_base.png', 'luffy_base.png.PNG', 'luffy_base.png.png'], canvas:null, ready:false },
+  luffyG5:      { srcs:['luffy_g5.png', 'luffy_g5.png.PNG', 'luffy_g5.png.png'],       canvas:null, ready:false },
+  primal:       { srcs:['primal.png.png', 'primal.png', 'primal.png.PNG'],             canvas:null, ready:false },
+  narutoBase:   { srcs:['naruto_base.png.png', 'naruto_base.png', 'naruto_base.png.PNG'],       canvas:null, ready:false },
+  narutoKurama: { srcs:['naruto_kurama.png.png', 'naruto_kurama.png', 'naruto_kurama.png.PNG'], canvas:null, ready:false },
+  bg:           { srcs:['bg.png', 'bg.png.JPG', 'bg.png.jpg', 'bg.jpg'],               canvas:null, ready:false }
 };
-const ASSET_KEYS = ['gojo','gokuBase','gokuSsj','luffyBase','luffyG5','bg'];
+const ASSET_KEYS = ['gojo','gokuBase','gokuSsj','luffyBase','luffyG5','primal','narutoBase','narutoKurama','bg'];
 
 function removeWhiteBackground(img){
   const c = document.createElement('canvas');
@@ -203,26 +207,35 @@ function computeGround(){
   GROUND = 0.72 * dh + oy;
 }
 
-function loadOne(key){
+function tryLoadURL(url, isBg){
   return new Promise(resolve => {
-    const a = ASSETS[key];
     const img = new Image();
     img.onload = () => {
       try {
-        a.canvas = (key === 'bg') ? img : removeWhiteBackground(img);
-        a.ready = true;
-        resolve(true);
+        resolve(isBg ? img : removeWhiteBackground(img));
       } catch (e){
-        console.warn('parse failed for', key, e);
-        resolve(false);
+        console.warn('parse failed for', url, e);
+        resolve(null);
       }
     };
-    img.onerror = () => {
-      console.warn('missing file:', a.src);
-      resolve(false);
-    };
-    img.src = a.src;
+    img.onerror = () => resolve(null);
+    img.src = url;
   });
+}
+
+async function loadOne(key){
+  const a = ASSETS[key];
+  for (const url of a.srcs){
+    const canvas = await tryLoadURL(url, key === 'bg');
+    if (canvas){
+      a.canvas = canvas;
+      a.ready = true;
+      a.loadedSrc = url;
+      return true;
+    }
+  }
+  console.warn('missing all candidates for', key, a.srcs);
+  return false;
 }
 
 async function loadAll(){
@@ -233,7 +246,9 @@ async function loadAll(){
 function showLoadError(missing){
   const el = document.getElementById('load-msg');
   const inner = document.getElementById('load-msg-inner');
-  const items = missing.map(k => `<li><code>${ASSETS[k].src}</code></li>`).join('');
+  const items = missing.map(k =>
+    `<li><code>${ASSETS[k].srcs.join(' / ')}</code></li>`
+  ).join('');
   inner.innerHTML = `
     <h1>Missing sprite files</h1>
     <p>The game needs these PNG files in the same folder as <code>index.html</code>:</p>
@@ -253,10 +268,13 @@ const PUNCHES = [
   { idx:3, startup:6, active:5, recovery:16, dmg:7, reach:80, top:160, h:80, kb:5, up:8, hitstun:22, meter:14, lunge:2, sfx:'heavy' }
 ];
 
-const SSJ_DAMAGE_MULT = 1.15;
-const SSJ_METER_MULT  = 1.5;
-const G5_DAMAGE_MULT  = 1.2;
-const G5_METER_MULT   = 1.5;
+const SSJ_DAMAGE_MULT      = 1.15;
+const SSJ_METER_MULT       = 1.5;
+const G5_DAMAGE_MULT       = 1.2;
+const G5_METER_MULT        = 1.5;
+const PRIMAL_DAMAGE_MULT   = 1.15;
+const NARUTO_DAMAGE_MULT   = 1.2;
+const NARUTO_METER_MULT    = 1.5;
 
 const SPECIAL_BLAST = {
   isSpecial:true,
@@ -282,6 +300,20 @@ const SPECIAL_LUFFY_ULT = {
   projectileType:'giantfist',
   frameDurations:[18,18,28,18],
   dmg:16, kb:10, hitstun:28
+};
+
+const SPECIAL_PRIMAL = {
+  isSpecial:true,
+  projectileType:'green',
+  frameDurations:[17,17,22,18],
+  dmg:15, kb:8, hitstun:24
+};
+
+const SPECIAL_NARUTO_ULT = {
+  isSpecial:true,
+  projectileType:'kurama',
+  frameDurations:[18,18,28,18],
+  dmg:17, kb:10, hitstun:28
 };
 
 /* ============================================================
@@ -349,24 +381,57 @@ class Projectile {
     this.dir = owner.facing;
     this.x = owner.x + this.dir * 50;
     this.y = GROUND - owner.y - 100;
-    this.vx = this.dir * (type === 'golden' ? 15 : type === 'giantfist' ? 10 : 13);
-    this.w = type === 'golden' ? 150 : type === 'giantfist' ? 220 : 75;
-    this.h = type === 'golden' ? 76  : type === 'giantfist' ? 160 : 48;
+
+    this.vx = this.dir * (
+      type === 'golden' ? 15 :
+      type === 'giantfist' ? 10 :
+      type === 'kurama' ? 14 :
+      type === 'green' ? 13 : 13
+    );
+    this.w = type === 'golden' ? 150 :
+             type === 'giantfist' ? 220 :
+             type === 'kurama' ? 180 :
+             type === 'green' ? 130 : 75;
+    this.h = type === 'golden' ? 76 :
+             type === 'giantfist' ? 160 :
+             type === 'kurama' ? 88 :
+             type === 'green' ? 78 : 48;
+
     if (type === 'giantfist'){
       this.y = GROUND - owner.y - 105;
       this.x = owner.x + this.dir * 90;
     }
+
     this.dmg = type === 'golden' ? SPECIAL_ULTIMATE.dmg
             : type === 'giantfist' ? SPECIAL_LUFFY_ULT.dmg
+            : type === 'kurama' ? SPECIAL_NARUTO_ULT.dmg
+            : type === 'green' ? SPECIAL_PRIMAL.dmg
             : SPECIAL_BLAST.dmg;
+
     this.kb = type === 'golden' ? SPECIAL_ULTIMATE.kb
            : type === 'giantfist' ? SPECIAL_LUFFY_ULT.kb
+           : type === 'kurama' ? SPECIAL_NARUTO_ULT.kb
+           : type === 'green' ? SPECIAL_PRIMAL.kb
            : SPECIAL_BLAST.kb;
+
     this.hitstun = type === 'golden' ? SPECIAL_ULTIMATE.hitstun
                  : type === 'giantfist' ? SPECIAL_LUFFY_ULT.hitstun
+                 : type === 'kurama' ? SPECIAL_NARUTO_ULT.hitstun
+                 : type === 'green' ? SPECIAL_PRIMAL.hitstun
                  : SPECIAL_BLAST.hitstun;
-    this.color = type === 'golden' ? '#fbbf24' : type === 'giantfist' ? '#ffd166' : '#a855f7';
-    this.colorLight = type === 'golden' ? '#fff8d0' : type === 'giantfist' ? '#ffffff' : '#e9d5ff';
+
+    this.color = type === 'golden' ? '#fbbf24'
+               : type === 'giantfist' ? '#ffd166'
+               : type === 'kurama' ? '#ef4444'
+               : type === 'green' ? '#22c55e'
+               : '#a855f7';
+
+    this.colorLight = type === 'golden' ? '#fff8d0'
+                    : type === 'giantfist' ? '#ffffff'
+                    : type === 'kurama' ? '#fde68a'
+                    : type === 'green' ? '#dcfce7'
+                    : '#e9d5ff';
+
     this.life = type === 'giantfist' ? 70 : 120;
     this.t = 0;
     this.dead = false;
@@ -394,14 +459,25 @@ class Projectile {
       if (aabb(hb, opp.hurtbox())){
         opp.takeHit(this.owner, {
           dmg: this.dmg, kb: this.kb, hitstun: this.hitstun,
-          up: this.type === 'golden' ? 8 : this.type === 'giantfist' ? 9 : 5,
+          up: this.type === 'golden' ? 8 :
+              this.type === 'giantfist' ? 9 :
+              this.type === 'kurama' ? 9 : 5,
           sfx: 'boom',
-          shake: this.type === 'golden' ? 14 : this.type === 'giantfist' ? 16 : 9,
+          shake: this.type === 'golden' ? 14 :
+                 this.type === 'giantfist' ? 16 :
+                 this.type === 'kurama' ? 15 :
+                 this.type === 'green' ? 13 : 9,
           meter: 0
         }, this.dir);
         bigBurst(this.x, this.y, this.color);
-        shake(this.type === 'golden' ? 14 : this.type === 'giantfist' ? 16 : 9);
-        flashAmt = this.type === 'golden' ? 8 : this.type === 'giantfist' ? 9 : 4;
+        shake(this.type === 'golden' ? 14 :
+              this.type === 'giantfist' ? 16 :
+              this.type === 'kurama' ? 15 :
+              this.type === 'green' ? 13 : 9);
+        flashAmt = this.type === 'golden' ? 8 :
+                   this.type === 'giantfist' ? 9 :
+                   this.type === 'kurama' ? 9 :
+                   this.type === 'green' ? 7 : 4;
         this.dead = true;
       }
     }
@@ -504,7 +580,10 @@ class Fighter {
             a.spawned = true;
             projectiles.push(new Projectile(this, a.data.projectileType));
             SFX.beam();
-            shake(a.data.projectileType === 'giantfist' ? 14 : a.data.projectileType === 'golden' ? 10 : 6);
+            shake(a.data.projectileType === 'giantfist' ? 14 :
+                  a.data.projectileType === 'kurama' ? 12 :
+                  a.data.projectileType === 'golden' ? 10 :
+                  a.data.projectileType === 'green' ? 10 : 6);
           }
 
           if (a.animFrame >= 4){
@@ -513,7 +592,10 @@ class Fighter {
               SFX.transform();
               shake(12);
               flashAmt = 10;
-              bigBurst(this.x, GROUND - this.y - 100, this.charType === 'luffy' ? '#ffffff' : '#fbbf24');
+              const burstCol =
+                this.charType === 'luffy' ? '#ffffff' :
+                this.charType === 'naruto' ? '#f97316' : '#fbbf24';
+              bigBurst(this.x, GROUND - this.y - 100, burstCol);
             }
             this.attack = null;
             this.state = 'idle';
@@ -532,6 +614,8 @@ class Fighter {
             let mult = 1;
             if (this.charType === 'goku' && this.form === 1) mult = SSJ_DAMAGE_MULT;
             if (this.charType === 'luffy' && this.form === 1) mult = G5_DAMAGE_MULT;
+            if (this.charType === 'naruto' && this.form === 1) mult = NARUTO_DAMAGE_MULT;
+            if (this.charType === 'primal') mult = PRIMAL_DAMAGE_MULT;
             opp.takeHit(this, {
               dmg: Math.round(p.dmg * mult * 10) / 10,
               kb: p.kb * mult,
@@ -574,7 +658,9 @@ class Fighter {
     if (this.attack && this.attack.data && this.attack.data.isTransform){
       SFX.deflect();
       const cx = this.x + (attacker.x < this.x ? -22 : 22);
-      const auraCol = this.charType === 'luffy' ? '#ffffff' : '#fbbf24';
+      const auraCol =
+        this.charType === 'luffy' ? '#ffffff' :
+        this.charType === 'naruto' ? '#f97316' : '#fbbf24';
       spawnHitSpark(cx, GROUND - this.y - 95, auraCol, 4);
       return;
     }
@@ -593,15 +679,20 @@ class Fighter {
     this.comboResetTimer = 0;
 
     (SFX[a.sfx] || SFX.hit)();
-    const sparkColor = attacker.charType === 'gojo' ? '#a855f7' :
-                       attacker.charType === 'luffy' ? (attacker.form === 1 ? '#fff8d0' : '#ff6b6b') :
-                       (attacker.form === 1 ? '#fbbf24' : '#f97316');
+    const sparkColor =
+      attacker.charType === 'gojo' ? '#a855f7' :
+      attacker.charType === 'primal' ? '#22c55e' :
+      attacker.charType === 'naruto' ? (attacker.form === 1 ? '#ef4444' : '#f97316') :
+      attacker.charType === 'luffy' ? (attacker.form === 1 ? '#fff8d0' : '#ff6b6b') :
+      (attacker.form === 1 ? '#fbbf24' : '#f97316');
+
     spawnHitSpark(this.x - dir*15, GROUND - this.y - 100, sparkColor, a.dmg * 0.5);
     shake(a.shake || 3);
 
     let gainMul = 1;
     if (attacker.charType === 'goku' && attacker.form === 1) gainMul = SSJ_METER_MULT;
     if (attacker.charType === 'luffy' && attacker.form === 1) gainMul = G5_METER_MULT;
+    if (attacker.charType === 'naruto' && attacker.form === 1) gainMul = NARUTO_METER_MULT;
 
     if (a.meter) attacker.meter = Math.min(attacker.maxMeter, attacker.meter + a.meter * gainMul);
     this.meter = Math.min(this.maxMeter, this.meter + 4);
@@ -627,6 +718,8 @@ class Fighter {
     this.onGround = false;
     SFX.ko();
     const c = this.charType === 'gojo' ? '#a855f7'
+           : this.charType === 'primal' ? '#22c55e'
+           : this.charType === 'naruto' ? '#f97316'
            : this.charType === 'luffy' ? '#fff8d0' : '#fbbf24';
     bigBurst(this.x, GROUND - this.y - 80, c);
     shake(16);
@@ -640,6 +733,7 @@ class Fighter {
    ============================================================ */
 function getPunchCooldown(f){
   if (f.charType === 'gojo') return 20;
+  if (f.charType === 'primal') return 16;
   return (f.form === 1) ? 6 : 8;
 }
 
@@ -650,6 +744,13 @@ function getPunchData(f, idx){
       ...base,
       startup:  Math.round(base.startup * 1.5),
       recovery: Math.round(base.recovery * 1.4)
+    };
+  }
+  if (f.charType === 'primal'){
+    return {
+      ...base,
+      startup:  Math.round(base.startup * 1.25),
+      recovery: Math.round(base.recovery * 1.25)
     };
   }
   return base;
@@ -693,10 +794,14 @@ function startSpecial(f){
   let data;
   if (f.charType === 'gojo'){
     data = SPECIAL_BLAST;
+  } else if (f.charType === 'primal'){
+    data = SPECIAL_PRIMAL;
   } else if (f.charType === 'goku'){
     data = f.form === 0 ? SPECIAL_TRANSFORM : SPECIAL_ULTIMATE;
   } else if (f.charType === 'luffy'){
     data = f.form === 0 ? SPECIAL_TRANSFORM : SPECIAL_LUFFY_ULT;
+  } else if (f.charType === 'naruto'){
+    data = f.form === 0 ? SPECIAL_TRANSFORM : SPECIAL_NARUTO_ULT;
   }
   f.attack = { data, t:0, hit:true, animFrame:0, animTimer:0, spawned:false };
   f.state = 'special';
@@ -756,11 +861,13 @@ function updateAI(f, opp){
     return;
   }
 
+  const isTwoForm = f.charType === 'goku' || f.charType === 'luffy' || f.charType === 'naruto';
+
   if (f.meter >= 100){
-    if (f.charType === 'gojo'){
+    if (!isTwoForm){
       if (dist > 150 && startSpecial(f)) return;
       else if (dist < 110){ f.moveDir = -dir; return; }
-    } else if ((f.charType === 'goku' || f.charType === 'luffy') && f.form === 0){
+    } else if (f.form === 0){
       if (dist > 110 && !oppAttacking && startSpecial(f)) return;
       else if (dist < 100){ f.moveDir = -dir; return; }
     } else {
@@ -818,9 +925,16 @@ const JOYSTICK_MAX = 70;
 const PUNCH_BTN = { cx: 850, cy: 440, r: 58 };
 const SPECIAL_BTN = { cx: 720, cy: 455, r: 52 };
 
-const CARD_GOJO  = { x:  45, y: 130, w: 270, h: 380 };
-const CARD_GOKU  = { x: 345, y: 130, w: 270, h: 380 };
-const CARD_LUFFY = { x: 645, y: 130, w: 270, h: 380 };
+/* 5 cards across for 5 fighters */
+const CARD_W = 168, CARD_H = 360, CARD_Y = 130, CARD_GAP = 18;
+const CARD_X0 = Math.round((W - (5*CARD_W + 4*CARD_GAP)) / 2); // 24
+const CARDS = [
+  { rect:{ x:CARD_X0 + 0*(CARD_W+CARD_GAP), y:CARD_Y, w:CARD_W, h:CARD_H }, charType:'gojo',   label:'GOJO',   key:'gojo' },
+  { rect:{ x:CARD_X0 + 1*(CARD_W+CARD_GAP), y:CARD_Y, w:CARD_W, h:CARD_H }, charType:'goku',   label:'GOKU',   key:'gokuBase' },
+  { rect:{ x:CARD_X0 + 2*(CARD_W+CARD_GAP), y:CARD_Y, w:CARD_W, h:CARD_H }, charType:'luffy',  label:'LUFFY',  key:'luffyBase' },
+  { rect:{ x:CARD_X0 + 3*(CARD_W+CARD_GAP), y:CARD_Y, w:CARD_W, h:CARD_H }, charType:'primal', label:'PRIMAL', key:'primal' },
+  { rect:{ x:CARD_X0 + 4*(CARD_W+CARD_GAP), y:CARD_Y, w:CARD_W, h:CARD_H }, charType:'naruto', label:'NARUTO', key:'narutoBase' }
+];
 
 let specialBuffer = 0;
 
@@ -845,12 +959,12 @@ cvs.addEventListener('pointerdown', e => {
   const p = toCanvas(e);
 
   if (state === 'menu'){
-    if (inRect(p, CARD_GOJO)){
-      SFX.select(); startFight('gojo');
-    } else if (inRect(p, CARD_GOKU)){
-      SFX.select(); startFight('goku');
-    } else if (inRect(p, CARD_LUFFY)){
-      SFX.select(); startFight('luffy');
+    for (const c of CARDS){
+      if (inRect(p, c.rect)){
+        SFX.select();
+        startFight(c.charType);
+        return;
+      }
     }
     return;
   }
@@ -912,7 +1026,7 @@ cvs.addEventListener('pointercancel', releasePointer);
    GAME FLOW
    ============================================================ */
 function startFight(playerChar){
-  const others = ['gojo','goku','luffy'].filter(c => c !== playerChar);
+  const others = ALL_CHARS.filter(c => c !== playerChar);
   const aiChar = others[Math.floor(Math.random() * others.length)];
 
   p1 = new Fighter({ x: 280, facing: 1,  charType: playerChar, isAI: false });
@@ -1044,9 +1158,11 @@ function drawBackground(){
 }
 
 function getSheetKey(f){
-  if (f.charType === 'gojo')  return 'gojo';
-  if (f.charType === 'goku')  return f.form === 1 ? 'gokuSsj'  : 'gokuBase';
-  if (f.charType === 'luffy') return f.form === 1 ? 'luffyG5'  : 'luffyBase';
+  if (f.charType === 'gojo')   return 'gojo';
+  if (f.charType === 'primal') return 'primal';
+  if (f.charType === 'goku')   return f.form === 1 ? 'gokuSsj'      : 'gokuBase';
+  if (f.charType === 'luffy')  return f.form === 1 ? 'luffyG5'      : 'luffyBase';
+  if (f.charType === 'naruto') return f.form === 1 ? 'narutoKurama' : 'narutoBase';
   return 'gojo';
 }
 
@@ -1074,8 +1190,11 @@ function drawFighter(f){
   const key = getSheetKey(f);
   const a = ASSETS[key];
   if (!a || !a.ready){
-    ctx.fillStyle = f.charType === 'gojo' ? '#3a2a5a'
-                  : f.charType === 'luffy' ? '#c93a3a' : '#c85a1a';
+    ctx.fillStyle =
+      f.charType === 'gojo' ? '#3a2a5a' :
+      f.charType === 'primal' ? '#2a3a2a' :
+      f.charType === 'naruto' ? '#c97a1a' :
+      f.charType === 'luffy' ? '#c93a3a' : '#c85a1a';
     ctx.fillRect(f.x - 26, GROUND - f.y - 150, 52, 150);
     return;
   }
@@ -1105,6 +1224,10 @@ function drawFighter(f){
       g.addColorStop(0, `rgba(255,255,255,${0.65 * pulse})`);
       g.addColorStop(0.6, `rgba(255,240,190,${0.4 * pulse})`);
       g.addColorStop(1, 'rgba(255,255,255,0)');
+    } else if (f.charType === 'naruto'){
+      g.addColorStop(0, `rgba(255, 190, 80, ${0.65 * pulse})`);
+      g.addColorStop(0.6, `rgba(255, 100, 30, ${0.4 * pulse})`);
+      g.addColorStop(1, 'rgba(255, 80, 0, 0)');
     } else {
       g.addColorStop(0, `rgba(255, 232, 130, ${0.55 * pulse})`);
       g.addColorStop(0.6, `rgba(255, 190, 60, ${0.35 * pulse})`);
@@ -1244,9 +1367,11 @@ function drawBar(x, y, w, h, pct, lagPct, fillColor, flip){
 
 function charLabel(f){
   if (!f) return '';
-  if (f.charType === 'gojo')  return 'GOJO';
-  if (f.charType === 'goku')  return 'GOKU' + (f.form === 1 ? ' SSJ' : '');
-  if (f.charType === 'luffy') return 'LUFFY' + (f.form === 1 ? ' G5' : '');
+  if (f.charType === 'gojo')   return 'GOJO';
+  if (f.charType === 'primal') return 'PRIMAL';
+  if (f.charType === 'goku')   return 'GOKU'   + (f.form === 1 ? ' SSJ' : '');
+  if (f.charType === 'luffy')  return 'LUFFY'  + (f.form === 1 ? ' G5' : '');
+  if (f.charType === 'naruto') return 'NARUTO' + (f.form === 1 ? ' KURAMA' : '');
   return '';
 }
 
@@ -1384,8 +1509,9 @@ function drawTouchControls(){
 
   let label = 'SP';
   if (specialReady && p1){
-    if (p1.charType === 'gojo') label = 'BLAST';
-    else if (p1.form === 0) label = 'TRANS';
+    const isTwoForm = p1.charType === 'goku' || p1.charType === 'luffy' || p1.charType === 'naruto';
+    if (p1.charType === 'gojo' || p1.charType === 'primal') label = 'BLAST';
+    else if (isTwoForm && p1.form === 0) label = 'TRANS';
     else label = 'ULT';
   }
 
@@ -1405,28 +1531,25 @@ function drawMenu(){
 
   ctx.save();
   ctx.textAlign = 'center';
-  ctx.font = 'bold 40px system-ui, sans-serif';
+  ctx.font = 'bold 38px system-ui, sans-serif';
   ctx.fillStyle = '#1a1410';
   ctx.fillText('CHOOSE YOUR FIGHTER', W/2 + 3, 83);
   ctx.fillStyle = '#f5e6c8';
   ctx.fillText('CHOOSE YOUR FIGHTER', W/2, 80);
   ctx.restore();
 
-  drawCard(CARD_GOJO,  'gojo',  'GOJO');
-  drawCard(CARD_GOKU,  'goku',  'GOKU');
-  drawCard(CARD_LUFFY, 'luffy', 'LUFFY');
+  for (const c of CARDS){
+    drawCard(c.rect, c.key, c.label);
+  }
 }
 
-function drawCard(rect, charType, label){
+function drawCard(rect, key, label){
   ctx.fillStyle = 'rgba(42,32,24,0.9)';
   ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
   ctx.strokeStyle = '#8b6f47';
   ctx.lineWidth = 4;
   ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
 
-  const key = charType === 'gojo' ? 'gojo'
-            : charType === 'goku' ? 'gokuBase'
-            : 'luffyBase';
   const a = ASSETS[key];
   if (a && a.ready){
     const cols = 4, rows = 4;
@@ -1436,11 +1559,11 @@ function drawCard(rect, charType, label){
     const col = frame % cols;
     const row = Math.floor(frame / cols);
 
-    const scale = 1.6;
+    const scale = 1.1;
     const dw = cw * scale;
     const dh = ch * scale;
     const cx = rect.x + rect.w/2;
-    const feetY = rect.y + rect.h - 70;
+    const feetY = rect.y + rect.h - 55;
 
     ctx.drawImage(a.canvas, col*cw, row*ch, cw, ch,
       cx - dw/2, feetY - dh * 0.92, dw, dh);
@@ -1448,9 +1571,9 @@ function drawCard(rect, charType, label){
 
   ctx.save();
   ctx.textAlign = 'center';
-  ctx.font = 'bold 26px system-ui, sans-serif';
+  ctx.font = 'bold 21px system-ui, sans-serif';
   ctx.fillStyle = '#f5e6c8';
-  ctx.fillText(label, rect.x + rect.w/2, rect.y + rect.h - 24);
+  ctx.fillText(label, rect.x + rect.w/2, rect.y + rect.h - 20);
   ctx.restore();
 }
 
